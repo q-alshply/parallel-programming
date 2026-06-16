@@ -8,6 +8,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Support\Facades\Cache;
 
 class ProductController extends Controller
 {
@@ -35,6 +36,23 @@ class ProductController extends Controller
             'data' => $products,
         ]);
     }
+
+    public function indexCached(Request $request): JsonResponse
+{
+    $cacheKey = 'products_list';
+
+    $products = Cache::remember($cacheKey, 60, function () {
+        return Product::query()
+            ->where('is_active', true)
+            ->latest()
+            ->paginate(10);
+    });
+
+    return response()->json([
+        'message' => 'Products retrieved successfully (CACHE).',
+        'data' => $products,
+    ]);
+}
 
     public function show(Product $product): JsonResponse
     {

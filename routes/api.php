@@ -32,4 +32,13 @@ Route::middleware('auth:api')->group(function () {
     Route::post('/orders/{order}/pay', [PaymentController::class, 'pay']);
 
     Route::patch('/inventory/products/{product}/stock', [InventoryController::class, 'updateStock']);
+
+    Route::get('/products', [ProductController::class, 'index']);
+    Route::get('/products-cached', [ProductController::class, 'indexCached']);
+
+    Route::get('/stock-before', [OrderController::class, 'demoUpdateStockBefore']);
+    Route::get('/stock-after', [OrderController::class, 'demoUpdateStockAfter']);
+
+    Route::post('/demo/acid-before', [OrderController::class, 'demoAcidBefore']);
+    Route::post('/demo/acid-after', [OrderController::class, 'demoAcidAfter']);
 });
