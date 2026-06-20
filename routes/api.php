@@ -33,7 +33,6 @@ Route::middleware('auth:api')->group(function () {
 
     Route::patch('/inventory/products/{product}/stock', [InventoryController::class, 'updateStock']);
 
-    Route::get('/products', [ProductController::class, 'index']);
     Route::get('/products-cached', [ProductController::class, 'indexCached']);
 
     Route::get('/stock-before', [OrderController::class, 'demoUpdateStockBefore']);

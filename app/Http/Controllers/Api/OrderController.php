@@ -8,9 +8,11 @@ use App\Models\Order;
 use App\Models\Payment;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use App\Models\Product;
 use Throwable;
+
 class OrderController extends Controller
 {
     public function index(): JsonResponse
@@ -106,43 +108,65 @@ class OrderController extends Controller
     }
 
 
-    public function demoUpdateStockBefore()
-     {
-    $product = Product::find(1);
+    public function demoUpdateStockBefore(): JsonResponse
+    {
+        $product = Product::where('is_active', true)
+            ->where('stock_quantity', '>', 0)
+            ->first();
 
-    if ($product->stock_quantity < 1) {
-        return response()->json(['message' => 'Not enough stock']);
+        if (! $product) {
+            return response()->json(['message' => 'No product with available stock found.'], 404);
+        }
+
+        $stockBefore = $product->stock_quantity;
+
+        // NO transaction, NO lock — race condition is possible here
+        $product->decrement('stock_quantity', 1);
+
+        return response()->json([
+            'message'      => 'Before update (NO LOCK — race condition possible)',
+            'product_id'   => $product->id,
+            'product_name' => $product->name,
+            'stock_before' => $stockBefore,
+            'stock_after'  => $product->fresh()->stock_quantity,
+            'note'         => 'Without lockForUpdate(), two concurrent requests can read the same stock value and both decrement — causing overselling.',
+        ]);
     }
 
-    $product->decrement('stock_quantity', 1);
+    public function demoUpdateStockAfter(): JsonResponse
+    {
+        return DB::transaction(function () {
+            // lockForUpdate() MUST be inside DB::transaction to have any effect.
+            // It acquires an exclusive row-level lock until the transaction commits.
+            $product = Product::where('is_active', true)
+                ->where('stock_quantity', '>', 0)
+                ->lockForUpdate()
+                ->first();
 
-    return response()->json([
-        'message' => 'Before update (NO LOCK)',
-        'stock' => $product->stock_quantity
-    ]);
+            if (! $product) {
+                return response()->json(['message' => 'No product with available stock found.'], 404);
+            }
+
+            $stockBefore = $product->stock_quantity;
+
+            $product->decrement('stock_quantity', 1);
+
+            return response()->json([
+                'message'      => 'After update (WITH lockForUpdate inside DB::transaction)',
+                'product_id'   => $product->id,
+                'product_name' => $product->name,
+                'stock_before' => $stockBefore,
+                'stock_after'  => $product->fresh()->stock_quantity,
+                'note'         => 'The row is exclusively locked from SELECT until COMMIT. No other transaction can read or modify this row in parallel.',
+            ]);
+        });
     }
- public function demoUpdateStockAfter()
-     {
-    $product = Product::where('id', 1)
-        ->lockForUpdate()
-        ->first();
-
-    if ($product->stock_quantity < 1) {
-        return response()->json(['message' => 'Not enough stock']);
-    }
-
-    $product->decrement('stock_quantity', 1);
-
-    return response()->json([
-        'message' => 'After update (WITH LOCK)',
-        'stock' => $product->stock_quantity
-    ]);
-     }
 
     public function demoAcidBefore(): JsonResponse
 {
     $product = Product::query()
         ->where('is_active', true)
+        ->where('stock_quantity', '>', 0)
         ->first();
 
     if (! $product) {
@@ -204,11 +228,12 @@ public function demoAcidAfter(): JsonResponse
         $result = DB::transaction(function () {
             $product = Product::query()
                 ->where('is_active', true)
+                ->where('stock_quantity', '>', 0)
                 ->lockForUpdate()
                 ->first();
 
             if (! $product) {
-                throw new \RuntimeException('No active product found.');
+                throw new \RuntimeException('No active product found or no stock available.');
             }
 
             if ($product->stock_quantity < 1) {
